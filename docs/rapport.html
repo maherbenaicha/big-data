@@ -1,0 +1,135 @@
+<!DOCTYPE html><html lang="fr"><head><meta charset="utf-8"><title>Rapport - Plateforme Lakehouse et Lambda temps réel</title><link rel="stylesheet" href="style.css"></head><body>
+<div class="cover"><h1>Plateforme Lakehouse et Lambda temps réel</h1><div class="sub">Suivi de la consommation électrique et détection des surconsommations</div>
+<table><tr><td>Matière</td><td>Big Data</td></tr><tr><td>Filière</td><td>3AINFO, ENIT</td></tr><tr><td>Enseignante</td><td>Mariem ZAOUALI</td></tr><tr><td>Équipe</td><td>Maher BEN AICHA<br>Dhia BARHOUMI</td></tr><tr><td>Date</td><td>Décembre 2026</td></tr></table></div>
+
+<section><h1>1. Contexte et problématique</h1>
+<p>Un compteur électrique intelligent envoie un relevé toutes les demi-heures. Avec 500 compteurs, cela représente 24 000 relevés par jour. Un distributeur d'électricité a deux besoins différents sur ces données : analyser plusieurs mois d'historique, et réagir vite quand un compteur se comporte de façon anormale.</p>
+<div class="note"><b>Problématique.</b> Comment suivre la consommation électrique par ville et détecter les surconsommations en temps réel, en s'appuyant sur un historique fiable ?</div>
+<p>La plateforme répond à quatre questions :</p>
+<ul><li>Quelle est la consommation de chaque ville, jour par jour ?</li><li>À quelle heure se situe le pic, selon le type de client ?</li><li>Quels compteurs faut-il inspecter en premier ?</li><li>La consommation actuelle est-elle normale par rapport à l'habitude ?</li></ul>
+<h2>Données utilisées</h2>
+<p>Les données sont simulées, comme le demande le cahier des charges. Un script Python génère 500 compteurs répartis dans 8 villes tunisiennes et 120 jours de relevés, du 1<sup>er</sup> août au 28 novembre 2026. Les villes servent d'exemple : les chiffres ne décrivent pas leur consommation réelle.</p>
+<table><tr><th>Source</th><th>Contenu</th><th class="n">Volume</th></tr>
+<tr><td><code>readings.csv</code></td><td>Historique des relevés : identifiant, compteur, date, kWh, tension</td><td class="n">141 Mo, 2 908 896 lignes</td></tr>
+<tr><td><code>meters.csv</code></td><td>Référentiel : compteur, ville, type de client</td><td class="n">500 lignes</td></tr>
+<tr><td>Flux Kafka</td><td>Mêmes relevés, à la suite de l'historique</td><td class="n">environ 50 messages/s</td></tr></table>
+<p>Des défauts sont ajoutés volontairement pour justifier les contrôles qualité : 1 % de doublons, 0,5 % de valeurs vides, 0,3 % de valeurs négatives et 0,2 % de surconsommations (valeur multipliée par 10).</p>
+<p>Dans le flux, le temps est accéléré : 10 secondes réelles valent 30 minutes simulées. Une journée complète, avec son pic du soir, passe donc en 8 minutes, ce qui la rend visible pendant une démonstration.</p></section>
+
+<section><h1>2. Architecture</h1>
+<p>La plateforme suit l'architecture Lambda. La couche batch recalcule des résultats exacts sur tout l'historique. La couche temps réel donne un résultat immédiat sur les derniers relevés. La couche de service réunit les deux dans Cassandra.</p>
+<figure><svg viewBox="0 0 760 345" width="100%"><defs><marker id="a" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L8 4L0 8z" fill="#5a6475"/></marker></defs>
+<g fill="#f5f9ff" stroke="#c5dbf7"><rect x="122" y="22" width="410" height="128" rx="6"/><rect x="122" y="202" width="410" height="98" rx="6"/><rect x="560" y="22" width="194" height="278" rx="6"/></g>
+<g font-size="12" font-weight="600" fill="#174a8b"><text x="132" y="40">Couche batch</text><text x="132" y="220">Couche temps réel</text><text x="570" y="40">Couche de service</text></g>
+<g fill="#fff" stroke="#257de0" stroke-width="1.3"><rect x="4" y="54" width="92" height="38" rx="4"/><rect x="4" y="104" width="92" height="38" rx="4"/><rect x="4" y="238" width="92" height="44" rx="4"/><rect x="136" y="54" width="68" height="84" rx="4"/><rect x="236" y="54" width="80" height="84" rx="4"/><rect x="340" y="54" width="80" height="84" rx="4"/><rect x="444" y="54" width="76" height="84" rx="4"/><rect x="136" y="238" width="100" height="44" rx="4"/><rect x="290" y="238" width="190" height="44" rx="4"/><rect x="580" y="130" width="154" height="54" rx="4"/><rect x="580" y="226" width="154" height="54" rx="4"/></g>
+<g font-size="11.5" text-anchor="middle" fill="#1f2430"><text x="50" y="70">readings.csv</text><text x="50" y="85" font-size="10" fill="#5a6475">141 Mo</text><text x="50" y="120">PostgreSQL</text><text x="50" y="135" font-size="10" fill="#5a6475">référentiel</text><text x="50" y="257">Simulateur</text><text x="50" y="272" font-size="10" fill="#5a6475">500 compteurs</text><text x="170" y="100">HDFS</text><text x="276" y="92" font-weight="600">Bronze</text><text x="276" y="109" font-size="10" fill="#5a6475">brut</text><text x="380" y="92" font-weight="600">Silver</text><text x="380" y="109" font-size="10" fill="#5a6475">nettoyé</text><text x="482" y="92" font-weight="600">Gold</text><text x="482" y="109" font-size="10" fill="#5a6475">indicateurs</text><text x="186" y="257">Kafka</text><text x="186" y="272" font-size="10" fill="#5a6475">3 partitions</text><text x="385" y="257">Spark Structured Streaming</text><text x="385" y="272" font-size="10" fill="#5a6475">micro-lots de 10 s</text><text x="657" y="154">Cassandra</text><text x="657" y="171" font-size="10" fill="#5a6475">vue batch + vue temps réel</text><text x="657" y="250">Tableau de bord</text><text x="657" y="267" font-size="10" fill="#5a6475">Streamlit</text></g>
+<g stroke="#5a6475" stroke-width="1.4" fill="none" marker-end="url(#a)"><path d="M96 73H134"/><path d="M96 123H116V146H276V140"/><path d="M204 96H234"/><path d="M316 96H338"/><path d="M420 96H442"/><path d="M520 96H657V128"/><path d="M96 260H134"/><path d="M236 260H288"/><path d="M480 260H546V166H578"/><path d="M657 184V224"/><path d="M330 238V176H300V140" stroke="#257de0"/></g>
+<text x="338" y="180" font-size="10.5" fill="#174a8b">archivage du flux, repris par le batch</text>
+<text x="4" y="328" font-size="10.5" fill="#5a6475">Bronze, Silver et Gold sont des tables Iceberg stockées dans HDFS. Le Hive Metastore est leur catalogue. Spark exécute tous les traitements.</text></svg>
+<figcaption>Figure 1. Architecture de la plateforme</figcaption></figure>
+<h2>Services déployés</h2>
+<p>Un seul fichier <code>docker-compose.yml</code> décrit les 11 conteneurs. Les données sont dans des volumes Docker et survivent à un redémarrage.</p>
+<table><tr><th>Service</th><th>Version</th><th>Rôle</th></tr>
+<tr><td>HDFS (namenode, datanode)</td><td>Hadoop 3.2.1</td><td>Stocke le CSV brut, les tables Iceberg et les checkpoints</td></tr>
+<tr><td>PostgreSQL</td><td>16</td><td>Référentiel des compteurs et base interne du Metastore</td></tr>
+<tr><td>Hive Metastore</td><td>3.1.3</td><td>Catalogue des tables Iceberg</td></tr>
+<tr><td>Spark (master, worker, job streaming)</td><td>3.5.3</td><td>Traitements batch et temps réel</td></tr>
+<tr><td>Kafka</td><td>3.8.0</td><td>Transport du flux, en mode KRaft (sans ZooKeeper)</td></tr>
+<tr><td>Cassandra</td><td>5.0</td><td>Base de service du tableau de bord</td></tr>
+<tr><td>Simulateur, tableau de bord</td><td>Python 3.11</td><td>Envoi des relevés ; affichage avec Streamlit</td></tr></table></section>
+
+<section><h1>3. Choix techniques</h1>
+<table><tr><th style="width:21%">Choix</th><th style="width:44%">Pourquoi</th><th>Alternative écartée</th></tr>
+<tr><td>Architecture Lambda</td><td>Le batch corrige et complète ce que le temps réel calcule vite</td><td>Kappa : tout en flux, plus simple, mais l'historique est ici un fichier et non un flux</td></tr>
+<tr><td>Iceberg</td><td>Transactions ACID, snapshots, partitionnement caché, évolution de schéma</td><td>Tables Hive classiques : pas de retour en arrière</td></tr>
+<tr><td>Spark pour le batch et le flux</td><td>Un seul moteur et une seule API : les règles de nettoyage restent les mêmes</td><td>MapReduce : plus lent, pas de streaming</td></tr>
+<tr><td>Spark en mode standalone</td><td>Un seul worker : YARN ajouterait deux services sans bénéfice</td><td>YARN, utile pour un cluster partagé</td></tr>
+<tr><td>Lecture JDBC par Spark</td><td>Le référentiel ne contient que 500 lignes</td><td>Sqoop : un outil de plus, projet arrêté par Apache</td></tr>
+<tr><td>Kafka, clé = compteur</td><td>Les relevés d'un compteur restent dans l'ordre, dans une même partition</td><td>Sans clé : ordre non garanti</td></tr>
+<tr><td>Cassandra</td><td>Écritures rapides ; réécrire une même clé remplace la ligne sans doublon</td><td>PostgreSQL : suffisant à cette échelle, mais se répartit moins facilement sur plusieurs nœuds</td></tr>
+<tr><td>Partition par mois</td><td>4 fichiers pour l'historique au lieu de 120 très petits</td><td>Par jour : trop de petits fichiers pour HDFS</td></tr></table>
+<h2>Problèmes rencontrés et solutions</h2>
+<table><tr><th style="width:44%">Problème</th><th>Solution</th></tr>
+<tr><td>Le Metastore Hive 4.0.1 refuse les appels de Spark 3.5 : <code>Invalid method name: 'get_table'</code></td><td>Utiliser Hive 3.1.3, compatible avec le client Hive intégré à Spark</td></tr>
+<tr><td>Le Metastore bloque un changement de colonnes dans une table Iceberg</td><td>Désactiver ce contrôle (<code>disallow.incompatible.col.type.changes=false</code>), car Iceberg gère lui-même le schéma</td></tr>
+<tr><td>Spark demande 3 copies de chaque fichier alors qu'il n'y a qu'un DataNode</td><td><code>dfs.replication = 1</code> dans la configuration de Spark</td></tr>
+<tr><td>Pendant un batch, les micro-lots montaient de 13 à 33 secondes au lieu de 10</td><td>Passer de 8 à 3 partitions de calcul, comme le topic Kafka : environ 15 secondes au plus dans le même cas</td></tr></table></section>
+
+<section><h1>4. Couche batch : le Lakehouse</h1>
+<h2>Bronze : copier sans corriger</h2>
+<p><code>bronze.py</code> copie le CSV de HDFS et le référentiel de PostgreSQL dans des tables Iceberg. Toutes les valeurs des relevés restent en texte. Si une règle de nettoyage change, on peut donc tout recalculer depuis Bronze.</p>
+<h2>Silver : nettoyer et enrichir</h2>
+<p><code>silver.py</code> réunit l'historique et les relevés arrivés par Kafka, puis applique ces règles :</p>
+<ol><li>conversion des types et suppression des doublons sur <code>reading_id</code> ;</li><li>mise à l'écart des dates invalides, des kWh vides et des kWh négatifs dans une table <code>rejects</code>, avec le motif ;</li><li>ajout de la ville et du type de client ;</li><li>marquage d'une anomalie si le relevé dépasse 4 fois la moyenne du compteur.</li></ol>
+<p>Le seuil de 4 vient des données : un pic normal du soir reste sous 2 fois la moyenne, alors qu'une surconsommation simulée dépasse 5 fois.</p>
+<table><tr><th>Résultat sur l'historique</th><th class="n">Lignes</th></tr><tr><td>Lignes dans Bronze</td><td class="n">2 908 896</td></tr><tr><td>Doublons supprimés</td><td class="n">28 896</td></tr><tr><td>Rejets : kWh manquant</td><td class="n">14 570</td></tr><tr><td>Rejets : kWh négatif</td><td class="n">8 826</td></tr><tr><td><b>Lignes valides dans Silver</b></td><td class="n"><b>2 856 604</b></td></tr><tr><td>dont anomalies</td><td class="n">5 780</td></tr></table>
+<h2>Gold : répondre aux questions</h2>
+<table><tr><th>Table</th><th>Question</th></tr><tr><td><code>daily_city</code></td><td>Consommation et anomalies par ville et par jour</td></tr><tr><td><code>hourly_profile</code></td><td>Profil horaire par type de client</td></tr><tr><td><code>meter_stats</code></td><td>Moyenne et nombre d'anomalies de chaque compteur</td></tr><tr><td><code>city_hour</code></td><td>Consommation habituelle d'une ville à chaque heure</td></tr></table>
+<p>Sur l'historique, Bizerte est la ville qui consomme le plus (462 721 kWh) et Tunis celle qui consomme le moins (237 399 kWh). Le pic est à 20 h pour les trois types de clients. Le compteur M0372, à Sfax, a le plus d'anomalies (23).</p>
+<h2>Contrôles de qualité</h2>
+<p><code>quality.py</code> exécute cinq tests. Si l'un d'eux échoue, le batch s'arrête et rien n'est publié dans Cassandra.</p>
+<pre>OK     Aucun relevé perdu (uniques = silver + rejets)
+OK     Aucun doublon en silver
+OK     Aucun kWh vide ou négatif
+OK     Chaque relevé a une ville
+OK     Total kWh identique en silver et en gold</pre>
+<h2>Retour dans le temps avec Iceberg</h2>
+<p>Chaque écriture crée un snapshot. Pour le vérifier, nous avons supprimé les lignes de Tunis dans <code>daily_city</code> : la table est passée de 960 à 840 lignes. La lecture du snapshot précédent donne toujours 960 lignes, donc une erreur de manipulation peut être annulée.</p>
+<pre>SELECT count(*) FROM lake.gold.daily_city;                                      -- 840
+SELECT count(*) FROM lake.gold.daily_city VERSION AS OF 9173988954380703437;    -- 960</pre></section>
+
+<section><h1>5. Couche temps réel</h1>
+<p>Le simulateur publie les relevés au format JSON dans le topic <code>readings</code>, qui a 3 partitions. Il utilise <code>acks=all</code> et l'idempotence pour ne pas perdre ni dupliquer de message en cas de coupure réseau.</p>
+<p><code>stream.py</code> lit ce topic avec Spark Structured Streaming et exécute trois requêtes en parallèle :</p>
+<table><tr><th>Requête</th><th>Destination</th><th>Rythme</th></tr><tr><td>Archivage du flux brut</td><td>Iceberg, <code>bronze.readings_stream</code></td><td>60 s</td></tr><tr><td>Consommation par ville et par demi-heure</td><td>Cassandra, <code>live_city</code></td><td>10 s</td></tr><tr><td>Alertes de surconsommation</td><td>Cassandra, <code>alerts</code></td><td>10 s</td></tr></table>
+<ul><li><b>Watermark de 2 heures simulées :</b> Spark accepte ce retard, puis libère la mémoire des anciens relevés.</li><li><b>Doublons :</b> ils sont supprimés dans la limite de ce watermark.</li><li><b>Lien avec le batch :</b> la moyenne de chaque compteur vient de la table Gold <code>meter_stats</code>. Le temps réel utilise donc la même règle d'anomalie que Silver.</li><li><b>Checkpoints dans HDFS :</b> Spark y note les offsets Kafka déjà traités.</li></ul>
+<h2>Test de panne</h2>
+<p>Nous avons tué le conteneur du job de streaming, attendu 45 secondes, puis relancé. Pendant ce temps, le simulateur continuait à écrire dans Kafka. Après la reprise, la table Bronze contient tous les messages, une seule fois :</p>
+<table><tr><th>Partition</th><th class="n">Lignes</th><th class="n">Offsets distincts</th><th class="n">Premier offset</th><th class="n">Dernier offset</th></tr><tr><td>0</td><td class="n">4 167</td><td class="n">4 167</td><td class="n">0</td><td class="n">4 166</td></tr><tr><td>1</td><td class="n">4 079</td><td class="n">4 079</td><td class="n">0</td><td class="n">4 078</td></tr><tr><td>2</td><td class="n">4 690</td><td class="n">4 690</td><td class="n">0</td><td class="n">4 689</td></tr></table>
+<p>Sur 12 936 messages, il n'y a donc ni perte ni doublon ajouté par la reprise.</p>
+<figure><img src="img/streaming.png"><figcaption>Figure 2. Les trois requêtes de streaming dans l'interface de Spark</figcaption></figure></section>
+
+<section><h1>6. Couche de service et tableau de bord</h1>
+<p>Dans Cassandra, on crée une table par question posée. La clé de partition est la valeur filtrée, et les dates sont triées de la plus récente à la plus ancienne.</p>
+<table><tr><th>Table</th><th>Clé primaire</th><th>Alimentée par</th></tr><tr><td><code>daily_city</code></td><td>(ville, jour)</td><td>Batch</td></tr><tr><td><code>city_hour</code></td><td>(ville, heure)</td><td>Batch</td></tr><tr><td><code>live_city</code></td><td>(ville, date du relevé)</td><td>Temps réel</td></tr><tr><td><code>alerts</code></td><td>(jour, date du relevé, compteur)</td><td>Temps réel</td></tr></table>
+<p>Le tableau de bord se met à jour toutes les 5 secondes. Il compare la consommation en direct (temps réel) à la consommation habituelle à la même heure (batch) : c'est la réunion des deux couches de l'architecture Lambda.</p>
+<figure><img src="img/dashboard.png"><figcaption>Figure 3. Tableau de bord en direct (données simulées)</figcaption></figure></section>
+
+<section><h1>7. Performances mesurées</h1>
+<p>Mesures faites sur un PC portable avec 16 Go de RAM, dont 8 Go pour Docker, et un worker Spark de 4 cœurs. Chaque durée vient d'une seule exécution et comprend le démarrage de Spark : ce sont des ordres de grandeur.</p>
+<h2>Durée du batch</h2><table><tr><th>Étape</th><th class="n">Batch seul</th><th class="n">Pendant le streaming</th></tr><tr><td>Silver</td><td class="n">77 s</td><td class="n">74 s</td></tr><tr><td>Gold</td><td class="n">76 s</td><td class="n">91 s</td></tr><tr><td>Qualité</td><td class="n">51 s</td><td class="n">68 s</td></tr><tr><td>Publication dans Cassandra</td><td class="n">43 s</td><td class="n">51 s</td></tr><tr><td><b>Total</b></td><td class="n"><b>4 min 07 s</b></td><td class="n"><b>4 min 44 s</b></td></tr></table><p>Le second batch a intégré 18 406 relevés valides venus du flux : Silver est passée de 2 856 604 à 2 875 010 lignes, et les cinq contrôles ont réussi.</p>
+<h2>Stockage de l'historique</h2>
+<table><tr><th>Étape</th><th>Format</th><th class="n">Taille dans HDFS</th></tr><tr><td>Fichier brut</td><td>CSV</td><td class="n">141,1 Mo</td></tr><tr><td>Bronze</td><td>Iceberg / Parquet</td><td class="n">10,7 Mo</td></tr><tr><td>Silver</td><td>Iceberg / Parquet</td><td class="n">18,6 Mo</td></tr></table>
+<p>Bronze est 13 fois plus petit que le CSV, car Parquet range les données par colonne et les compresse. Silver est plus gros que Bronze, car il contient des colonnes en plus et ses lignes ont été redistribuées par la suppression des doublons.</p>
+<h2>Temps réel</h2><table><tr><th>Mesure</th><th class="n">Valeur</th></tr><tr><td>Débit reçu</td><td class="n">environ 50 messages/s</td></tr><tr><td>Débit de traitement de Spark (requête <code>live_city</code>)</td><td class="n">165 messages/s</td></tr><tr><td>Délai entre Kafka et Cassandra, médiane</td><td class="n">7,3 s</td></tr><tr><td>Délai entre Kafka et Cassandra, maximum</td><td class="n">11,9 s</td></tr></table><p>Les délais portent sur les 25 dernières alertes, en régime normal. Spark traite environ 3 fois plus vite que le débit reçu, ce qui lui permet de rattraper son retard après une panne. Pendant un batch simultané, certains micro-lots montent à environ 15 secondes.</p></section>
+
+<section class="flow"><h1>8. Bilan</h1>
+<h2>Réponse au cahier des charges</h2>
+<table><tr><th>Demande</th><th>Réalisation</th></tr><tr><td>Domaine et problématique</td><td>Énergie : suivi par ville et détection des surconsommations</td></tr><tr><td>Cluster conteneurisé reproductible</td><td>11 conteneurs dans un seul <code>docker-compose.yml</code>, procédure dans le <code>README</code></td></tr><tr><td>Au moins 100 Mo en Bronze, Silver, Gold</td><td>141 Mo, tables Iceberg</td></tr><tr><td>Alimentation en temps réel</td><td>Kafka et Spark Structured Streaming vers Bronze, repris en Silver</td></tr><tr><td>Tableau de bord relié à une base de service</td><td>Streamlit et Cassandra</td></tr><tr><td>Contrôles de qualité</td><td>5 tests bloquants et une table de rejets</td></tr><tr><td>Bonus : détection d'anomalies</td><td>Seuil de 4 fois la moyenne, en batch et en temps réel</td></tr></table>
+<h2>Limites et améliorations</h2>
+<ul><li><b>Un seul nœud par service :</b> une panne du PC arrête tout. En production, il faudrait 3 brokers Kafka, 3 DataNodes et 3 nœuds Cassandra.</li><li><b>Hive sert seulement de catalogue :</b> les requêtes SQL passent par Spark, HiveServer2 n'est pas déployé.</li><li><b>Petits fichiers :</b> l'archivage du flux crée des fichiers chaque minute. Il faudrait les regrouper régulièrement avec <code>rewrite_data_files</code>.</li><li><b>Batch complet à chaque fois :</b> Silver et Gold sont entièrement recalculés. Un traitement incrémental serait plus rapide.</li><li><b>Batch lancé à la main :</b> Airflow pourrait le planifier.</li><li><b>Seuil d'anomalie fixe :</b> un modèle par heure et par type de client serait plus fin.</li></ul>
+<h2>Conclusion</h2>
+<p>La plateforme couvre toute la chaîne, de la source au tableau de bord. Le batch fournit un historique vérifié, le temps réel signale les surconsommations en une dizaine de secondes, et les relevés du flux rejoignent ensuite l'historique au prochain batch.</p></section>
+
+<section><h1>Annexe : lancer la plateforme</h1>
+<pre># 1. Données (141 Mo) et infrastructure
+python apps/generate_history.py
+docker compose up -d --build namenode datanode postgres hive-metastore spark-master spark-worker kafka cassandra
+docker compose ps        # attendre que cassandra soit "healthy" (1 à 2 minutes)
+
+# 2. HDFS, topic Kafka, tables Cassandra
+docker compose exec namenode hdfs dfsadmin -safemode wait
+docker compose exec namenode hdfs dfs -mkdir -p /raw
+docker compose exec namenode hdfs dfs -put -f /data/readings.csv /raw/
+docker compose exec kafka /opt/kafka/bin/kafka-topics.sh --bootstrap-server kafka:9092 --create --topic readings --partitions 3 --replication-factor 1
+docker compose exec cassandra cqlsh -f /sql/schema.cql
+
+# 3. Batch : bronze, puis silver + gold + qualité + publication
+docker compose exec spark-master /opt/spark/bin/spark-submit /opt/apps/bronze.py
+docker compose exec spark-master bash /opt/apps/run_batch.sh
+
+# 4. Temps réel et tableau de bord
+docker compose up -d</pre>
+<figure><img src="img/hdfs.png"><figcaption>Figure 4. Interface de HDFS après la copie du fichier brut</figcaption></figure>
+<figure><img src="img/spark.png"><figcaption>Figure 5. Exécution du job Bronze dans l'interface de Spark</figcaption></figure></section>
+</body></html>
